@@ -19,6 +19,6 @@
     "@teamspaces/test-fixtures": "file:../../packages/test-fixtures"
   },
   "devDependencies": {
-    "@aws-sdk/util-dynamodb": "^3.996.9"
+    "@aws-sdk/util-dynamodb": "^3.996.10"
   }
 }
