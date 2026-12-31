@@ -65,6 +65,13 @@ function taskIdentity(projectId, taskId) {
   return JSON.stringify([projectId, taskId]);
 }
 
+export function coordinationIssueHref(task, {publicMode = false, initiativeId} = {}) {
+  const params = new URLSearchParams({projectId: task.projectId, taskId: task.id});
+  if (initiativeId) params.set("initiativeId", initiativeId);
+  return `${publicMode ? "/projects/issue" : "/app/issue"}?${params}`;
+}
+
+
 function taskDependencies(task, publicMode = false) {
   const dependencies = [
     ...(task.blockedBy ?? []).map((taskId) => ({projectId: task.projectId, taskId})),
@@ -204,7 +211,7 @@ export function coordinationDelegateForm(client, {projects = [], roles = [], wor
 }
 
 function taskCard(task, context) {
-  const {projects, roles, tasks, publicMode, client, canEdit, closedStatusIds, workConfiguration, onSaved} = context;
+  const {projects, roles, tasks, publicMode, client, canEdit, closedStatusIds, workConfiguration, onSaved, focused = false, showProject = true} = context;
   const coordination = task.coordination ?? {};
   const project = projects.get(task.projectId);
   const dependencies = taskDependencies(task, publicMode);
@@ -213,21 +220,47 @@ function taskCard(task, context) {
   const acceptanceLabels = {pending: "Acceptance pending", review: "Awaiting review", accepted: "Accepted"};
   const facts = node("dl", {class: "coordination-facts"});
   const fact = (title, value) => facts.append(node("dt", {}, title), node("dd", {}, value));
-  fact("Project", project?.coordination?.initiativeId === "opengeo"
+  if (focused || showProject) fact("Project", project?.coordination?.initiativeId === "opengeo"
     ? project.coordination.facet === "community" ? "Community edition" : "Private development"
     : project?.name ?? "Project unavailable");
-  fact("Owner role", roles.find((role) => role.id === coordination.roleId)?.name ?? "Unassigned");
+  if (focused) fact("Owner role", roles.find((role) => role.id === coordination.roleId)?.name ?? "Unassigned");
   fact("Priority", label(task.priority ?? "medium"));
-  if (coordination.parityIds?.length) fact("Parity", coordination.parityIds.join(", "));
-  if (visibleDependencies.length || (!publicMode && dependencies.length)) fact("Depends on", (publicMode ? visibleDependencies : dependencies).flatMap((reference, index) => {
+  if (focused && coordination.parityIds?.length) fact("Parity", coordination.parityIds.join(", "));
+  if (focused && (visibleDependencies.length || (!publicMode && dependencies.length))) fact("Depends on", (publicMode ? visibleDependencies : dependencies).flatMap((reference, index) => {
     const dependency = dependencyTask(reference, tasks);
     const title = dependency ? `${dependency.title} (${accepted(dependency) ? "accepted" : "pending"})` : "Restricted or unavailable task";
-    const item = dependency && !publicMode
-      ? node("a", {href: `/app/project?id=${encodeURIComponent(dependency.projectId)}#${encodeURIComponent(dependency.id)}`}, title)
+    const item = dependency
+      ? node("a", {href: coordinationIssueHref(dependency, {publicMode, initiativeId: projects.get(dependency.projectId)?.coordination?.initiativeId ?? context.initiativeId})}, title)
       : node("span", {}, title);
     return index ? ["; ", item] : [item];
   }));
   const evidence = (coordination.evidence ?? []).filter((item) => !publicMode || item.visibility === "public");
+  if (!focused) {
+    const href = coordinationIssueHref(task, {publicMode, initiativeId: context.initiativeId ?? project?.coordination?.initiativeId});
+    const dependencyCount = (publicMode ? visibleDependencies : dependencies).length;
+    const counts = [
+      dependencyCount ? `${dependencyCount} dependenc${dependencyCount === 1 ? "y" : "ies"}` : "",
+      evidence.length ? `${evidence.length} evidence link${evidence.length === 1 ? "" : "s"}` : ""
+    ].filter(Boolean).join(" · ");
+    const summary = coordination.decision ? `Decision needed: ${coordination.decision}`
+      : coordination.nextAction ? `Next: ${coordination.nextAction}`
+      : task.acceptanceCriteria || "Open this issue to review its details.";
+    return node("article", {class: "coordination-task coordination-task--preview", "data-task-id": task.id}, [
+      node("h4", {}, node("a", {class: "coordination-task-link", href}, node("span", {class: "coordination-card-title"}, task.title))),
+      node("div", {class: "badge-row"}, [
+        node("span", {class: "badge"}, label(task.status)),
+        node("span", {class: `badge${accepted(task) ? " badge--good" : coordination.acceptanceState === "review" ? " badge--watch" : ""}`}, acceptanceLabels[coordination.acceptanceState] ?? "Acceptance pending"),
+        node("span", {class: "badge"}, publicMode ? "Public" : project?.coordination?.facet === "internal" ? "Internal" : "Community"),
+        !accepted(task) && task.status !== "blocked" && (unresolved.length || coordination.decision) ? node("span", {class: "badge badge--watch"}, "Blocked") : null
+      ]),
+      facts,
+      node("p", {class: "coordination-preview-summary"}, summary),
+      node("footer", {class: "coordination-card-footer"}, [
+        node("span", {class: "coordination-card-meta"}, counts),
+        node("span", {class: "coordination-card-open", "aria-hidden": "true"}, "Open issue →")
+      ])
+    ]);
+  }
   const card = node("article", {class: "coordination-task", "data-task-id": task.id}, [
     node("h4", {}, task.title),
     node("div", {class: "badge-row"}, [
@@ -245,6 +278,7 @@ function taskCard(task, context) {
       node("ul", {}, evidence.map((item) => node("li", {}, evidenceLink(item, publicMode))))
     ]) : null
   ]);
+  card.querySelectorAll(".coordination-detail").forEach((detail) => detail.open = true);
   if (!publicMode) {
     const run = coordination.run;
     card.append(node("details", {class: "coordination-detail coordination-run"}, [
@@ -260,7 +294,7 @@ function taskCard(task, context) {
     ]));
     card.append(node("div", {class: "mini-links"}, [
       planningLink(task, "Open planning"),
-      node("a", {href: `/app/project?id=${encodeURIComponent(task.projectId)}#${encodeURIComponent(task.id)}`}, "Task details")
+      node("a", {href: coordinationIssueHref(task, {initiativeId: context.initiativeId ?? project?.coordination?.initiativeId})}, "Task details")
     ]));
     if (canEdit) card.append(node("details", {class: "coordination-detail"}, [
       node("summary", {}, "Edit coordination"),
@@ -367,7 +401,8 @@ export function coordinationDashboard(data, client, {canManage = false, canEdit 
       assigned.sort((left, right) => Number(accepted(left)) - Number(accepted(right)) || (priorities[left.priority] ?? 2) - (priorities[right.priority] ?? 2));
       return node("section", {class: "coordination-lane", "data-role-id": role.id}, [
         node("header", {class: "coordination-lane-heading"}, [node("h3", {}, `${role.name} · ${assigned.length}`), node("p", {}, role.responsibility)]),
-        ...assigned.map((task) => taskCard(task, {projects: byProject, roles, tasks: byTask, publicMode, client, canEdit, closedStatusIds, workConfiguration, onSaved}))
+        ...assigned.map((task) => taskCard(task, {projects: byProject, roles, tasks: byTask, publicMode, client, canEdit, closedStatusIds, workConfiguration, onSaved,
+          initiativeId: data.initiativeId, showProject: new Set(filtered.map((item) => item.projectId)).size > 1}))
       ]);
     })));
   };
@@ -382,4 +417,67 @@ export function coordinationDashboard(data, client, {canManage = false, canEdit 
   render();
   if (data.truncated) board.append(node("p", {class: "coordination-notice", role: "note"}, "This view shows a bounded selection of projects and tasks. Open project planning to review additional work."));
   return board;
+}
+
+// Uses the same canonical coordination payload as the board, and never broadens
+// its project access or the public projection to open an individual issue.
+export function coordinationIssue(data, client, {projectId, taskId, onSaved} = {}) {
+  const publicMode = Boolean(client.isPublicCoordination || client.isPublicDemo || data.audience === "public" || data.audience === "public-demo" || data.readOnly);
+  const projects = (data.projects ?? []).filter((project) => !publicMode || project.coordination?.facet === "community");
+  const byProject = new Map(projects.map((project) => [project.id, project]));
+  const tasks = (data.tasks ?? []).filter((task) => byProject.has(task.projectId));
+  const task = tasks.find((item) => item.id === taskId && item.projectId === projectId);
+  const root = node("section", {class: "coordination-issue", "aria-label": "Issue details"});
+  if (!task) {
+    root.append(node("h1", {}, "Issue unavailable"), node("p", {class: "state"}, "This issue is unavailable in this workspace or has not been shared with you."));
+    return root;
+  }
+  const project = byProject.get(projectId);
+  const params = new URLSearchParams({projectId, initiativeId: data.initiativeId ?? project.coordination?.initiativeId ?? ""});
+  const back = publicMode ? `/projects/project?${params}` : `/app/coordination?${new URLSearchParams({initiativeId: params.get("initiativeId"), taskProject: projectId})}`;
+  root.append(node("nav", {class: "coordination-issue-navigation", "aria-label": "Issue navigation"}, [
+    node("a", {href: back}, "Project roadmap"),
+    publicMode ? node("a", {href: coordinationIssueHref(task, {initiativeId: params.get("initiativeId")})}, "Sign in to manage this issue") : planningLink(task, "Project planning")
+  ]), node("p", {class: "eyebrow"}, publicMode ? "Public issue · Read only" : "Project issue"), node("h1", {}, task.title));
+  if (!publicMode && task.description) root.append(node("p", {}, task.description));
+  const byTask = new Map(tasks.map((item) => [taskIdentity(item.projectId, item.id), item]));
+  if (publicMode) for (const item of tasks) {
+    if (tasks.filter((candidate) => candidate.id === item.id).length === 1) byTask.set(taskIdentity("*", item.id), item);
+  }
+  const canEdit = !publicMode && data.canManage === true;
+  const workConfiguration = data.workConfiguration ?? {};
+  const closedStatusIds = workConfiguration.statuses?.filter((status) => status.closed).map((status) => status.id) ?? ["done"];
+  const card = taskCard(task, {projects: byProject, roles: data.roles ?? [], tasks: byTask, publicMode, client, canEdit, closedStatusIds, workConfiguration, onSaved, focused: true, initiativeId: params.get("initiativeId")});
+  card.querySelector("h4").remove();
+  card.querySelector(".coordination-task-form")?.closest("details").setAttribute("open", "");
+  root.append(card);
+  if (canEdit) {
+    const status = node("p", {class: "form-status", role: "status", "aria-live": "polite"});
+    const save = node("button", {class: "button button--primary", type: "submit"}, "Save issue");
+    const form = node("form", {class: "coordination-issue-form", "aria-label": "Edit issue"}, [
+      node("h2", {}, "Edit issue"),
+      field("Title", node("input", {name: "title", value: task.title, required: "true", maxlength: "240"})),
+      field("Description", node("textarea", {name: "description", rows: "4", maxlength: "10000"}, task.description ?? "")),
+      field("Acceptance criteria", node("textarea", {name: "acceptanceCriteria", rows: "5", maxlength: "10000"}, task.acceptanceCriteria ?? "")),
+      save, status
+    ]);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const title = form.elements.title.value.trim();
+      if (!title) {status.textContent = "Enter an issue title."; return;}
+      save.disabled = true;
+      try {
+        const updated = await client.workItems.patch(task.projectId, task.id, {version: task.version, title,
+          description: form.elements.description.value.trim(), acceptanceCriteria: form.elements.acceptanceCriteria.value.trim()});
+        if (updated?.version) Object.assign(task, updated);
+        status.textContent = "Issue saved.";
+        onSaved?.();
+      } catch (error) {
+        status.textContent = error.status === 409 ? "This issue changed. Refresh before saving again." : error.message;
+      } finally {save.disabled = false;}
+    });
+    root.append(form);
+  }
+  return root;
 }
