@@ -131,3 +131,78 @@ test("public project navigation uses actual records and keeps project names out 
     dom.window.close();
   }
 });
+
+test("public issue routes render public navigation and retain anonymous project scope", async () => {
+  const publicIssue = readFileSync(new URL("../src/projects/issue.md", import.meta.url), "utf8");
+  const privateIssue = readFileSync(new URL("../src/app/issue.md", import.meta.url), "utf8");
+  assert.match(publicIssue, /publicCoordinationClient/);
+  assert.match(publicIssue, /publicSiteHeader/);
+  assert.match(publicIssue, /coordinationIssue\(result, client/);
+  assert.match(publicIssue, /initiativeId: params\.get\("initiativeId"\)/);
+  assert.match(publicIssue, /projectId: params\.get\("projectId"\), taskId: params\.get\("taskId"\)/);
+  assert.doesNotMatch(publicIssue, /\bapiClient\b|workspaceTopNav|canManage|canEdit|workItems|bootstrap/);
+  assert.match(privateIssue, /await apiClient\(\)/);
+  assert.match(privateIssue, /coordinationIssue\(result, client/);
+  assert.match(privateIssue, /projectId: params\.get\("projectId"\), taskId: params\.get\("taskId"\)/);
+  const dom = new JSDOM("<body></body>");
+  const previous = ["document", "Node"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  Object.assign(globalThis, {document: dom.window.document, Node: dom.window.Node});
+  try {
+    const {publicSiteHeader} = await import("../src/components/public-projects.js");
+    const header = publicSiteHeader();
+    assert.equal(header.tagName, "NAV");
+    assert.equal(header.getAttribute("aria-label"), "Team Spaces navigation");
+    assert.deepEqual([...header.querySelectorAll("a")].map((link) => [link.getAttribute("href"), link.textContent]), [
+      ["/", "Team Spaces"], ["/projects", "Public projects"], ["/app/projects", "Sign in to your workspace"]
+    ]);
+  } finally {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+    dom.window.close();
+  }
+});
+
+test("My Berkshire Guide public cards open the projected issue without exposing a same-id private issue", async () => {
+  const dom = new JSDOM("<body></body>", {url: "https://example.test/projects/project?initiativeId=berkshire&projectId=guide"});
+  const previous = ["document", "Node", "location"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  Object.assign(globalThis, {document: dom.window.document, Node: dom.window.Node, location: dom.window.location});
+  try {
+    const {coordinationDashboard, coordinationIssue} = await import("../src/components/coordination.js");
+    const data = {
+      initiativeId: "berkshire", audience: "public", readOnly: true, canManage: true,
+      roles: [{id: "editor", name: "Guide editor", responsibility: "Review public places."}],
+      projects: [
+        {id: "guide", name: "My Berkshire Guide", coordination: {initiativeId: "berkshire", facet: "community"}},
+        {id: "private-guide", name: "Private guide operations", coordination: {initiativeId: "berkshire", facet: "internal"}}
+      ],
+      tasks: [
+        {id: "review-place", projectId: "guide", title: "Review a Berkshire place", status: "ready", coordination: {roleId: "editor", nextAction: "Check the public listing.", evidence: [{label: "Public listing", url: "https://example.test/place", visibility: "public"}]}},
+        {id: "review-place", projectId: "private-guide", title: "Private operations issue", status: "ready", description: "Private operations description", coordination: {roleId: "editor", nextAction: "Private operations action", evidence: []}}
+      ]
+    };
+    const client = {isPublicCoordination: true};
+    const board = coordinationDashboard(data, client, {canEdit: true, canManage: true});
+    assert.equal(board.querySelectorAll(".coordination-task--preview").length, 1);
+    const link = board.querySelector(".coordination-task-link");
+    const href = new URL(link.href);
+    assert.equal(href.pathname, "/projects/issue");
+    assert.deepEqual(Object.fromEntries(href.searchParams), {projectId: "guide", taskId: "review-place", initiativeId: "berkshire"});
+    assert.equal(board.querySelector('a[href^="/app/"]'), null);
+    assert.doesNotMatch(board.textContent, /Private guide operations|Private operations issue|Private operations action/);
+    const issue = coordinationIssue(data, client, {projectId: href.searchParams.get("projectId"), taskId: href.searchParams.get("taskId")});
+    assert.equal(issue.querySelector("h1").textContent, "Review a Berkshire place");
+    assert.equal(issue.querySelector("form"), null);
+    assert.equal(issue.querySelector('.coordination-evidence a').href, "https://example.test/place");
+    const hidden = coordinationIssue(data, client, {projectId: "private-guide", taskId: "review-place"});
+    assert.equal(hidden.querySelector("h1").textContent, "Issue unavailable");
+    assert.doesNotMatch(issue.textContent + hidden.textContent, /Private operations issue|Private operations description|Private operations action/);
+  } finally {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+    dom.window.close();
+  }
+});

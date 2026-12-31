@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {JSDOM} from "jsdom";
-import {coordinationDashboard, coordinationDelegateForm, coordinationTaskForm} from "../src/components/coordination.js";
+import {coordinationDashboard, coordinationDelegateForm, coordinationIssue, coordinationTaskForm} from "../src/components/coordination.js";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {url: "http://127.0.0.1:3000/app/coordination"});
 Object.assign(globalThis, {
@@ -61,11 +61,14 @@ test("private coordination distinguishes reviewed outcomes from runs and complet
   assert.equal(metric(board, "Blocked"), "1");
   const pending = board.querySelector('[data-task-id="ux-task"]');
   assert.match(pending.textContent, /Acceptance pending/);
-  assert.match(pending.textContent, /Latest attempt: Succeeded/);
-  assert.match(pending.textContent, /private-revision/);
-  assert.match(pending.textContent, /private\/source\/path/);
-  assert.match(board.querySelector('[data-task-id="internal-task"]').textContent, /Review project reopening \(pending\)/);
-  assert.equal(board.querySelector('a[href="/app/planning?projectId=community"]')?.textContent, "Open planning");
+  assert.ok(pending.classList.contains("coordination-task--preview"));
+  assert.doesNotMatch(pending.textContent, /Latest attempt|private-revision|private\/source\/path/);
+  assert.equal(board.querySelector(".coordination-task details, .coordination-task .coordination-evidence"), null);
+  const issue = coordinationIssue(fixture(), {}, {projectId: "community", taskId: "ux-task"});
+  assert.match(issue.textContent, /Latest attempt: Succeeded/);
+  assert.match(issue.textContent, /private-revision/);
+  assert.match(issue.textContent, /private\/source\/path/);
+  assert.equal(issue.querySelector('a[href="/app/planning?projectId=community"]')?.textContent, "Project planning");
   assert.equal(board.querySelectorAll("form.coordination-task-form").length, 0, "viewers receive no edit controls");
   assert.equal(board.querySelector(".coordination-delegate-form"), null);
 });
@@ -78,14 +81,13 @@ test("public coordination is read-only and defensively omits private data even f
   data.tasks[0].coordination.evidence[0].visibility = "public";
   data.tasks[0].title = "<img src=x onerror=alert(1)>";
   data.tasks[0].coordination.evidence.push(
-    {label: "Unsafe", url: "javascript:alert(1)"},
-    {label: "Local", url: "http://localhost:8080/private-evidence"},
-    {label: "Credentials", url: "https://user:secret@example.test/private"}
+    {label: "Unsafe", url: "javascript:alert(1)", visibility: "public"},
+    {label: "Local", url: "http://localhost:8080/private-evidence", visibility: "public"},
+    {label: "Credentials", url: "https://user:secret@example.test/private", visibility: "public"}
   );
   const board = mount(coordinationDashboard(data, {isPublicCoordination: true}, {canManage: true, canEdit: true}));
   assert.match(board.textContent, /Read-only community roadmap/);
   assert.match(board.textContent, /OpenGeo Studio \[community edition\]/);
-  assert.match(board.textContent, /GEOLIBRE-001, GEONODE-003/);
   assert.doesNotMatch(board.textContent, /Illustrative|sample|Public demo|dependency outcome/);
   assert.equal(metric(board, "Tasks"), "3");
   assert.equal(metric(board, "Active attempts"), undefined);
@@ -93,7 +95,7 @@ test("public coordination is read-only and defensively omits private data even f
   assert.doesNotMatch(board.innerHTML, /Private customer workflow|Private decision|private-source|private-key|private-run|private-revision|private\/source\/path|internal-run|private-evidence|user:secret/);
   assert.equal(board.querySelector("img"), null);
   assert.match(board.textContent, /<img src=x onerror=alert\(1\)>/);
-  assert.equal(board.querySelector('a[href="https://example.test/review"]')?.rel, "noopener noreferrer");
+  assert.equal(board.querySelector('a[href="https://example.test/review"]'), null, "previews show an evidence count rather than evidence links");
   assert.equal(board.querySelector('a[href^="javascript:"]'), null);
   assert.equal(board.querySelector('option[value="internal"]'), null);
   assert.equal(board.querySelector(".coordination-task-form"), null);
@@ -102,6 +104,11 @@ test("public coordination is read-only and defensively omits private data even f
   assert.equal([...board.querySelectorAll("button")].map((button) => button.textContent).join(), "Refresh progress");
   assert.equal(board.querySelector('a[href^="/app/planning"]'), null);
   assert.equal(board.querySelector(".coordination-project-sources"), null);
+  const issue = coordinationIssue(data, {isPublicCoordination: true}, {projectId: "community", taskId: "ux-task"});
+  assert.match(issue.textContent, /GEOLIBRE-001, GEONODE-003/);
+  assert.equal(issue.querySelector('a[href="https://example.test/review"]')?.rel, "noopener noreferrer");
+  assert.equal(issue.querySelector('a[href^="javascript:"]'), null);
+  assert.doesNotMatch(issue.innerHTML, /Private customer workflow|private-source|private-key|private-run|private-revision|private\/source\/path|private-evidence|user:secret/);
 });
 
 test("private project sources show canonical project names and recorded repository correspondence", () => {
@@ -142,7 +149,8 @@ test("a done dependency still awaits explicit acceptance before dependent work i
   const board = mount(coordinationDashboard(data, {isPublicDemo: false}));
   assert.equal(metric(board, "Ready"), "0");
   assert.equal(metric(board, "Blocked"), "2");
-  assert.match(board.querySelector('[data-task-id="ux-task"]').textContent, /dependency outcome awaits acceptance/);
+  assert.match(board.querySelector('[data-task-id="ux-task"] .coordination-card-meta').textContent, /1 dependency\b/);
+  assert.match(coordinationIssue(data, {}, {projectId: "community", taskId: "ux-task"}).textContent, /dependency outcome awaits acceptance/);
 });
 
 test("intake and unclassified work remain backlog while decisions block readiness", () => {
@@ -193,11 +201,12 @@ test("shared dependencies use both project and task identity and link only acces
   data.tasks.push({...data.tasks[2], projectId: "internal", id: "review-task", title: "Unrelated accepted task"});
   data.tasks[0].coordination.dependencies = [{projectId: "community", taskId: "review-task"}, {projectId: "restricted-project", taskId: "secret-task"}];
   const board = mount(coordinationDashboard(data, {}));
-  const card = board.querySelector('[data-task-id="ux-task"]');
+  assert.doesNotMatch(board.querySelector('[data-task-id="ux-task"]').textContent, /Review project reopening|Restricted or unavailable task/);
+  const card = coordinationIssue(data, {}, {projectId: "community", taskId: "ux-task"});
   assert.match(card.textContent, /Review project reopening \(pending\)/);
   assert.match(card.textContent, /Restricted or unavailable task/);
   assert.doesNotMatch(card.textContent, /Unrelated accepted task|secret-task|restricted-project/);
-  assert.equal(card.querySelector('a[href="/app/project?id=community#review-task"]')?.textContent, "Review project reopening (pending)");
+  assert.equal(card.querySelector('a[href="/app/issue?projectId=community&taskId=review-task&initiativeId=opengeo"]')?.textContent, "Review project reopening (pending)");
   assert.match(card.textContent, /2 dependency outcomes await acceptance/);
 });
 
@@ -208,11 +217,13 @@ test("public dependencies resolve only among projected community peers", () => {
   data.tasks.push({id: "shared-tool", projectId: "shared-community", title: "Complete shared save support", status: "ready", coordination: {roleId: "ux", acceptanceState: "pending"}});
   data.tasks[0].blockedBy = ["shared-tool", "hidden-task"];
   const board = mount(coordinationDashboard(data, {isPublicCoordination: true}));
-  const card = board.querySelector('[data-task-id="ux-task"]');
+  assert.doesNotMatch(board.querySelector('[data-task-id="ux-task"]').textContent, /Complete shared save support|hidden-task|Restricted or unavailable/);
+  const card = coordinationIssue(data, {isPublicCoordination: true}, {projectId: "community", taskId: "ux-task"});
   assert.match(card.textContent, /Complete shared save support \(pending\)/);
   assert.match(card.textContent, /1 dependency outcome awaits acceptance/);
   assert.doesNotMatch(card.textContent, /hidden-task|Restricted or unavailable/);
-  assert.equal(card.querySelector('a[href^="/app/"]'), null);
+  assert.equal(card.querySelector('a[href^="/app/"]')?.textContent, "Sign in to manage this issue");
+  assert.equal(card.querySelector('a[href="/projects/issue?projectId=shared-community&taskId=shared-tool&initiativeId=opengeo"]')?.textContent, "Complete shared save support (pending)");
 });
 
 test("coordination edits preserve execution metadata and task version while recording review evidence", async () => {
@@ -344,7 +355,8 @@ test("delegation validates an outcome and reports API failure without losing the
   assert.equal(form.querySelector('[type="submit"]').disabled, false);
   const manager = coordinationDashboard(data, {isPublicDemo: false}, {canEdit: true});
   assert.ok(manager.querySelector(".coordination-delegate-form"));
-  assert.equal(manager.querySelectorAll(".coordination-task-form").length, 4);
+  assert.equal(manager.querySelectorAll(".coordination-task-form").length, 0, "coordination editing belongs to the full issue");
+  assert.ok(coordinationIssue({...data, canManage: true}, {}, {projectId: "community", taskId: "ux-task"}).querySelector(".coordination-task-form"));
 });
 
 test("coordination API uses isolated public requests without private headers and keeps setup explicit", async () => {
@@ -420,4 +432,110 @@ test("named historical parity remains separate from current accepted work", () =
   assert.match(baseline.textContent,/Reference PM 17.7.2/);
   assert.match(baseline.textContent,/separately from task acceptance/);
   assert.equal(metric(board,"Accepted outcomes"),"1");
+});
+
+test("roadmap previews link to the complete issue and omit facts implied by the selected project and owner lane", () => {
+  const data = fixture();
+  const board = mount(coordinationDashboard(data, {}));
+  const card = board.querySelector('[data-task-id="ux-task"]');
+  const facts = [...card.querySelectorAll(".coordination-facts dt")].map((item) => item.textContent);
+  assert.ok(facts.includes("Project"), "mixed-project cards identify their source project");
+  assert.ok(facts.includes("Priority"));
+  assert.ok(!facts.includes("Owner role"), "the owner lane already identifies the role");
+  const link = card.querySelector("h4 a.coordination-task-link");
+  assert.equal(link.textContent, data.tasks[0].title);
+  assert.equal(link.pathname, "/app/issue");
+  assert.deepEqual(Object.fromEntries(new URL(link.href).searchParams), {projectId: "community", taskId: "ux-task", initiativeId: "opengeo"});
+  assert.match(card.querySelector(".coordination-card-footer").textContent, /Open issue/);
+  const project = board.querySelector('[name="projectId"]');
+  project.value = "community";
+  project.dispatchEvent(new window.Event("change"));
+  for (const preview of board.querySelectorAll(".coordination-task--preview")) {
+    assert.ok(![...preview.querySelectorAll(".coordination-facts dt")].some((item) => ["Project", "Owner role"].includes(item.textContent)));
+    assert.equal(preview.querySelectorAll("a").length, 1, "the native title link opens the issue without duplicate keyboard targets");
+  }
+});
+
+test("long roadmap content stays in the canonical issue while previews contain one summary and bounded metadata", () => {
+  const data = fixture();
+  const task = data.tasks[0];
+  task.title = "Review all map controls and keyboard interactions ".repeat(5);
+  task.description = "Full private issue description. ".repeat(50);
+  task.coordination.nextAction = "Compare all navigation controls with the documented workflow. ".repeat(25);
+  task.coordination.decision = "";
+  task.acceptanceCriteria = "Every action works with the keyboard and restores its saved state. ".repeat(80);
+  task.blockedBy = ["review-task", "accepted-task"];
+  task.coordination.evidence = Array.from({length: 20}, (_, index) => ({label: `Detailed evidence ${index + 1}`, url: `https://example.test/evidence/${index + 1}`, visibility: "private"}));
+  const original = JSON.stringify(task);
+  const board = mount(coordinationDashboard(data, {}, {canEdit: true}));
+  const card = board.querySelector('[data-task-id="ux-task"]');
+  assert.ok(card.classList.contains("coordination-task--preview"));
+  assert.equal(card.querySelectorAll(".coordination-preview-summary").length, 1);
+  assert.ok(card.querySelector(".coordination-preview-summary").textContent.includes(task.coordination.nextAction), "CSS clamps the summary without discarding source text");
+  assert.equal(card.querySelector("h4 a").textContent, task.title);
+  assert.match(card.querySelector(".coordination-card-meta").textContent, /2 dependencies/);
+  assert.match(card.querySelector(".coordination-card-meta").textContent, /20 evidence links/);
+  assert.equal(card.querySelector("details, form, .coordination-evidence, .coordination-run, .mini-links"), null);
+  assert.doesNotMatch(card.textContent, /Detailed evidence|Every action works|Full private issue description|private-revision|Owned paths/);
+  const issue = coordinationIssue({...data, canManage: true}, {}, {projectId: task.projectId, taskId: task.id});
+  assert.equal(issue.querySelector(".coordination-task--preview"), null);
+  assert.ok(issue.textContent.includes(task.description));
+  assert.equal(issue.querySelector(".coordination-next").textContent, `Next: ${task.coordination.nextAction}`);
+  assert.equal(issue.querySelector(".coordination-detail > p").textContent, task.acceptanceCriteria);
+  assert.equal(issue.querySelector(".coordination-detail").open, true);
+  assert.equal(issue.querySelectorAll(".coordination-evidence li").length, 20);
+  assert.match(issue.textContent, /private-revision|Owned paths/);
+  assert.ok(issue.querySelector(".coordination-task-form"));
+  assert.equal(issue.querySelector('.coordination-issue-form [name="acceptanceCriteria"]').value, task.acceptanceCriteria);
+  assert.equal(JSON.stringify(task), original, "opening previews and issues does not shorten or change canonical content");
+});
+
+test("public previews count only projected dependencies and evidence and keep issue links in public scope", () => {
+  const data = {...fixture(), audience: "public", readOnly: true, canManage: true};
+  data.tasks[0].blockedBy = ["review-task", "missing-private-task"];
+  data.tasks[0].description = "Private issue description";
+  data.tasks[0].coordination.dependencies = [{projectId: "internal", taskId: "internal-task"}];
+  data.tasks[0].coordination.evidence.push({label: "Shared result", url: "https://example.test/public-result", visibility: "public"});
+  const board = mount(coordinationDashboard(data, {isPublicCoordination: true}, {canEdit: true}));
+  const card = board.querySelector('[data-task-id="ux-task"]');
+  assert.match(card.querySelector(".coordination-card-meta").textContent, /1 dependency\b/);
+  assert.match(card.querySelector(".coordination-card-meta").textContent, /1 evidence link\b/);
+  const link = card.querySelector(".coordination-task-link");
+  assert.equal(link.pathname, "/projects/issue");
+  assert.deepEqual(Object.fromEntries(new URL(link.href).searchParams), {projectId: "community", taskId: "ux-task", initiativeId: "opengeo"});
+  assert.equal(card.querySelector('a[href^="/app/"]'), null);
+  assert.equal(card.querySelector("details, form, .coordination-evidence"), null);
+  assert.doesNotMatch(board.innerHTML, /missing-private-task|Private customer workflow|Private issue description|private-source|private-run|private\/source\/path/);
+  const issue = coordinationIssue(data, {isPublicCoordination: true}, {projectId: "community", taskId: "ux-task"});
+  assert.equal(issue.querySelector("form"), null);
+  assert.equal(issue.querySelectorAll(".coordination-evidence li").length, 1);
+  assert.doesNotMatch(issue.innerHTML, /missing-private-task|Private customer workflow|Private issue description|private-source|private-run|private\/source\/path/);
+  const hidden = coordinationIssue(data, {isPublicCoordination: true}, {projectId: "internal", taskId: "internal-task"});
+  assert.equal(hidden.querySelector("h1").textContent, "Issue unavailable");
+  assert.doesNotMatch(hidden.textContent, /Private customer workflow|internal-task/);
+});
+
+test("full issue edits retain version checks and viewers have no forms", async () => {
+  const data = {...fixture(), canManage: true};
+  const calls = [];
+  let saved = 0;
+  const client = {workItems: {patch: async (projectId, taskId, patch) => {
+    calls.push([projectId, taskId, patch]);
+    return {...data.tasks[0], ...patch, version: patch.version + 1};
+  }}};
+  const page = mount(coordinationIssue(data, client, {projectId: "community", taskId: "ux-task", onSaved: () => saved++}));
+  assert.equal(calls.length, 0, "opening the full issue never writes");
+  const form = page.querySelector(".coordination-issue-form");
+  form.elements.title.value = "Updated control issue";
+  form.elements.acceptanceCriteria.value = "All controls work with the keyboard.";
+  form.dispatchEvent(new window.Event("submit", {cancelable: true}));
+  form.dispatchEvent(new window.Event("submit", {cancelable: true}));
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], ["community", "ux-task", {version: 2, title: "Updated control issue", description: "", acceptanceCriteria: "All controls work with the keyboard."}]);
+  assert.equal(saved, 1);
+  page.querySelector(".coordination-task-form").dispatchEvent(new window.Event("submit", {cancelable: true}));
+  await settle();
+  assert.equal(calls[1][2].version, 3, "the next edit uses the updated canonical revision");
+  assert.equal(coordinationIssue({...data, canManage: false}, client, {projectId: "community", taskId: "ux-task"}).querySelector("form"), null);
 });
