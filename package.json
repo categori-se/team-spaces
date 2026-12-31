@@ -47,7 +47,9 @@
     "scan:secrets:history": "node scripts/scan-secrets.mjs --history",
     "migrate:work-index": "node scripts/backfill-work-index.mjs",
     "export:data": "node scripts/export-data.mjs",
-    "import:data": "node scripts/import-data.mjs"
+    "import:data": "node scripts/import-data.mjs",
+    "postinstall": "node scripts/prepare-framework-tooling.mjs",
+    "prepare:tooling": "node scripts/prepare-framework-tooling.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1113.0",
@@ -70,5 +72,13 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "overrides": {
+    "@observablehq/framework": {
+      "tar": "8.2.1"
+    },
+    "jsdom": {
+      "parse5": "8.1.1"
+    }
   }
 }

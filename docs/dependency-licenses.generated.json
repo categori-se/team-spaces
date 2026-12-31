@@ -26,7 +26,7 @@
   },
   {
     "name": "@aws-cdk/cloud-assembly-schema",
-    "version": "54.18.0",
+    "version": "54.26.0",
     "license": "Apache-2.0"
   },
   {
@@ -220,9 +220,9 @@
     "license": "ISC"
   },
   {
-    "name": "@isaacs/fs-minipass",
-    "version": "4.0.1",
-    "license": "ISC"
+    "name": "@isaacs/nonrecursive-glob-match",
+    "version": "1.1.14",
+    "license": "BlueOak-1.0.0"
   },
   {
     "name": "@jridgewell/sourcemap-codec",
@@ -495,6 +495,11 @@
     "license": "MIT"
   },
   {
+    "name": "brace-expansion",
+    "version": "5.1.6",
+    "license": "MIT"
+  },
+  {
     "name": "bundle-name",
     "version": "4.1.0",
     "license": "MIT"
@@ -508,11 +513,6 @@
     "name": "case",
     "version": "1.6.3",
     "license": "(MIT OR GPL-3.0-or-later)"
-  },
-  {
-    "name": "chownr",
-    "version": "3.0.0",
-    "license": "BlueOak-1.0.0"
   },
   {
     "name": "ci-info",
@@ -556,7 +556,7 @@
   },
   {
     "name": "cross-spawn",
-    "version": "7.0.6",
+    "version": "7.1.2",
     "license": "MIT"
   },
   {
@@ -826,7 +826,7 @@
   },
   {
     "name": "entities",
-    "version": "6.0.1",
+    "version": "9.0.0",
     "license": "BSD-2-Clause"
   },
   {
@@ -976,7 +976,7 @@
   },
   {
     "name": "glob",
-    "version": "13.0.6",
+    "version": "15.0.20",
     "license": "BlueOak-1.0.0"
   },
   {
@@ -1156,7 +1156,7 @@
   },
   {
     "name": "js-yaml",
-    "version": "3.15.2",
+    "version": "3.15.3",
     "license": "MIT"
   },
   {
@@ -1191,7 +1191,7 @@
   },
   {
     "name": "linkify-it",
-    "version": "5.0.2",
+    "version": "5.0.5",
     "license": "MIT"
   },
   {
@@ -1200,18 +1200,13 @@
     "license": "ISC"
   },
   {
-    "name": "lru-cache",
-    "version": "11.5.2",
-    "license": "BlueOak-1.0.0"
-  },
-  {
     "name": "magic-string",
     "version": "0.30.21",
     "license": "MIT"
   },
   {
     "name": "markdown-it",
-    "version": "14.3.2",
+    "version": "14.5.0",
     "license": "MIT"
   },
   {
@@ -1261,7 +1256,7 @@
   },
   {
     "name": "minimatch",
-    "version": "10.2.6",
+    "version": "11.0.31",
     "license": "BlueOak-1.0.0"
   },
   {
@@ -1282,11 +1277,6 @@
   {
     "name": "minisearch",
     "version": "6.3.0",
-    "license": "MIT"
-  },
-  {
-    "name": "minizlib",
-    "version": "3.1.0",
     "license": "MIT"
   },
   {
@@ -1336,7 +1326,7 @@
   },
   {
     "name": "parse5",
-    "version": "7.3.0",
+    "version": "8.1.1",
     "license": "MIT"
   },
   {
@@ -1356,7 +1346,7 @@
   },
   {
     "name": "path-scurry",
-    "version": "2.0.2",
+    "version": "4.1.8",
     "license": "BlueOak-1.0.0"
   },
   {
@@ -1441,7 +1431,7 @@
   },
   {
     "name": "rimraf",
-    "version": "6.1.3",
+    "version": "6.1.7",
     "license": "BlueOak-1.0.0"
   },
   {
@@ -1502,6 +1492,11 @@
   {
     "name": "semver",
     "version": "7.8.5",
+    "license": "ISC"
+  },
+  {
+    "name": "semver",
+    "version": "7.8.6",
     "license": "ISC"
   },
   {
@@ -1606,7 +1601,7 @@
   },
   {
     "name": "tar",
-    "version": "7.5.22",
+    "version": "8.2.1",
     "license": "BlueOak-1.0.0"
   },
   {
@@ -1746,7 +1741,7 @@
   },
   {
     "name": "ws",
-    "version": "8.21.0",
+    "version": "8.23.4",
     "license": "MIT"
   },
   {
@@ -1763,11 +1758,6 @@
     "name": "xmlchars",
     "version": "2.2.0",
     "license": "MIT"
-  },
-  {
-    "name": "yallist",
-    "version": "5.0.0",
-    "license": "BlueOak-1.0.0"
   },
   {
     "name": "yaml",
