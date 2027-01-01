@@ -1272,10 +1272,10 @@ textarea:focus-visible {
   display: inline-flex;
   min-height: 24px;
   align-items: center;
-  border: 1px solid var(--ts-line);
-  border-radius: 999px;
-  padding: 2px 8px;
-  background: var(--ts-subtle);
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 2px;
+  background: transparent;
   color: #176fa8;
   font-size: 0.78rem;
   font-weight: 700;
@@ -4843,7 +4843,7 @@ textarea:focus-visible {
 .button:visited {
   min-height: 34px;
   border-color: var(--ts-line);
-  border-radius: var(--ts-radius);
+  border-radius: var(--ts-radius-sm);
   padding: 6px 12px;
   background: var(--ts-control);
   box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
@@ -5647,6 +5647,7 @@ a.context-link:hover,
 
 .badge {
   min-height: 20px;
+  border-radius: 3px;
   border-color: var(--ts-line);
   padding: 1px 7px;
   background: var(--ts-band);
@@ -5713,6 +5714,168 @@ a.context-link:hover,
 
 .data-table tr:last-child td {
   border-bottom: 0;
+}
+
+.planning-controls .field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.planning-content,
+.bulk-work-list,
+.work-table-frame {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.work-table-frame {
+  overflow-x: auto;
+  border: 1px solid var(--ts-line);
+  background: var(--ts-surface);
+}
+
+.work-table-frame:focus-visible {
+  outline: 2px solid var(--ts-focus);
+  outline-offset: 2px;
+}
+
+.work-table {
+  display: table;
+  width: 100%;
+  max-width: none;
+  table-layout: fixed;
+  background: var(--ts-surface);
+}
+
+.work-table thead {
+  display: table-header-group;
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+}
+
+.work-table tbody {
+  display: table-row-group;
+}
+
+.work-table tr {
+  display: table-row;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.work-table th,
+.work-table td {
+  display: table-cell;
+  padding: 6px 8px;
+  vertical-align: middle;
+  line-height: 1.35;
+}
+
+.work-table td::before {
+  display: none;
+  content: none;
+}
+
+.work-table :is(th, td)[data-column="select"] {
+  padding: 4px;
+  text-align: center;
+}
+
+.work-table .object-cell {
+  min-width: 0;
+  gap: 2px;
+}
+
+.work-table__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.work-table .work-table__project {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ts-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.work-table__value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-table .badge {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.bulk-work-editor {
+  position: relative;
+  grid-template-columns: auto minmax(9rem, 12rem) minmax(9rem, 1fr) auto;
+  padding: 8px;
+  border-radius: var(--ts-radius-sm);
+}
+
+.bulk-work-editor[data-has-selection="false"] {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 8px;
+  background: var(--ts-band);
+}
+
+.bulk-work-editor > [hidden] {
+  display: none;
+}
+
+.bulk-work-editor__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.bulk-work-editor__summary small {
+  font-size: 0.75rem;
+}
+
+.bulk-work-editor__result:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 1100px) {
+  .bulk-work-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .bulk-work-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .object-cell a,
@@ -5848,11 +6011,20 @@ a.focus-row:hover {
 }
 
 .mini-links a {
-  border-color: var(--ts-line);
-  background: var(--ts-band);
+  border-color: transparent;
+  background: transparent;
   color: var(--ts-blue);
   font-size: 0.75rem;
   font-weight: 500;
+}
+
+.mini-links a:hover {
+  text-decoration: underline;
+}
+
+.mini-links a:focus-visible {
+  outline: 2px solid var(--ts-focus);
+  outline-offset: 2px;
 }
 
 .hero h1,
