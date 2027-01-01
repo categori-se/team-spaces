@@ -2198,6 +2198,7 @@ export function projectPlanningViews(project, items = [], client, {onSaved, memb
     else view = el("section", {class: "bulk-work-list"}, [
       bulkEditor.node,
       workItemTable(visible, {
+        projectId: project.id,
         selectedIds,
         onSelectionChange: (selection) => bulkEditor.sync(selection),
         capabilities
@@ -2720,14 +2721,18 @@ function workItemBulkEditor(client, items, {
   maxSelection = MAX_BULK_WORK_ITEM_SELECTION
 } = {}) {
   const fieldSelect = selectInput("bulkField", [
-    {value: "", label: "Leave unchanged / choose field"},
+    {value: "", label: "Choose field…"},
     ...Object.entries(bulkWorkItemFields).map(([value, label]) => ({value, label}))
   ]);
   const selectionSummary = el("strong", {}, "0 selected");
+  const selectionHint = el("small", {}, `Select tasks to update · up to ${maxSelection} on this page`);
+  const fieldControl = field("Field", fieldSelect);
+  fieldControl.classList.add("bulk-work-editor__field");
   const valueHost = el("div", {class: "bulk-work-editor__value"});
   const result = el("div", {class: "bulk-work-editor__result", role: "status", "aria-live": "polite"});
   const applyButton = el("button", {class: "button button--primary", type: "submit", disabled: "true"}, "Apply update");
   const clearSelectionButton = el("button", {class: "button button--ghost", type: "button", disabled: "true"}, "Clear selection");
+  const actions = el("div", {class: "bulk-work-editor__actions"}, [applyButton, clearSelectionButton]);
   let valueInput;
   let clearInput;
 
@@ -2747,7 +2752,7 @@ function workItemBulkEditor(client, items, {
     clearInput = undefined;
     valueHost.replaceChildren();
     if (!fieldName) {
-      valueHost.append(el("p", {class: "bulk-work-editor__hint"}, "Choose one field. Every other field remains unchanged."));
+      valueHost.append(el("p", {class: "bulk-work-editor__hint"}, "Only the chosen field will change."));
       return;
     }
     if (fieldName === "status") {
@@ -2774,6 +2779,9 @@ function workItemBulkEditor(client, items, {
   const sync = ({limitReached = false} = {}) => {
     const count = selectedIds?.size ?? 0;
     selectionSummary.textContent = `${count} selected`;
+    selectionHint.textContent = count ? `Up to ${maxSelection} tasks on this page` : `Select tasks to update · up to ${maxSelection} on this page`;
+    form.dataset.hasSelection = String(count > 0);
+    for (const control of [fieldControl, valueHost, actions]) control.hidden = count === 0;
     applyButton.disabled = count === 0 || !fieldSelect.value;
     clearSelectionButton.disabled = count === 0;
     if (limitReached) setResult(`Selection is limited to ${maxSelection} tasks on this page.`, "error");
@@ -2793,11 +2801,11 @@ function workItemBulkEditor(client, items, {
   const form = el("form", {class: "bulk-work-editor"}, [
     el("div", {class: "bulk-work-editor__summary"}, [
       selectionSummary,
-      el("small", {}, `Current page only; maximum ${maxSelection}.`)
+      selectionHint
     ]),
-    field("Field", fieldSelect),
+    fieldControl,
     valueHost,
-    el("div", {class: "bulk-work-editor__actions"}, [applyButton, clearSelectionButton]),
+    actions,
     result
   ]);
 
@@ -2842,6 +2850,7 @@ function workItemBulkEditor(client, items, {
 }
 
 export function workItemTable(items, {
+  projectId,
   selectedIds,
   onSelectionChange,
   maxSelection = MAX_BULK_WORK_ITEM_SELECTION,
@@ -2865,8 +2874,10 @@ export function workItemTable(items, {
   const taskCell = (item) => {
     const highlight = highlightFor(item);
     return el("div", {class: `object-cell${highlight ? ` work-highlight work-highlight--${highlight.tone ?? "info"}` : ""}`, title: highlight?.label}, [
-      el("a", {href: workItemHref(item)}, item.title),
-      item.projectId ? miniLinks([{label: item.projectName ? `Project: ${item.projectName}` : "Project", href: projectHref(item.projectId)}, {label: "Time", href: `/app/time?projectId=${encodeURIComponent(item.projectId)}`}]) : ""
+      el("a", {class: "work-table__title", href: workItemHref(item), title: item.title}, item.title),
+      item.projectId && item.projectId !== projectId && !configuredColumns.includes("project")
+        ? el("a", {class: "work-table__project", href: projectHref(item.projectId), title: item.projectName ?? "Open project"}, item.projectName || "Project")
+        : ""
     ]);
   };
   const relationText = (item) => [...(item.relations ?? []).map((relation) => titleCase(relation.type)), item.parentId ? "Parent" : "", item.blockedBy?.length ? "Blocked" : "", item.relatedIds?.length ? "Related" : ""].filter(Boolean).join(", ");
@@ -2876,7 +2887,10 @@ export function workItemTable(items, {
   const headers = configuredColumns.map(columnLabel);
   if (headerCheckbox) headers.unshift(headerCheckbox);
   const rows = items.map((item) => {
-    const row = configuredColumns.map((column) => columnValue(item, column));
+    const row = configuredColumns.map((column) => {
+      const value = columnValue(item, column);
+      return column === "task" ? value : el("span", {class: "work-table__value", title: value instanceof Node ? value.textContent : String(value)}, value);
+    });
     if (selectable) {
       const checkbox = el("input", {
         class: "work-select__checkbox",
@@ -2925,6 +2939,24 @@ export function workItemTable(items, {
     onSelectionChange({limitReached, selectedCount: selectedIds.size});
   });
   const table = dataTable(headers, rows);
+  table.classList.add("work-table-frame");
+  table.setAttribute("role", "region");
+  table.setAttribute("aria-label", "Tasks table. Scroll horizontally for more columns.");
+  table.tabIndex = 0;
+  const nativeTable = table.querySelector("table");
+  nativeTable.classList.add("work-table");
+  const columns = selectable ? ["select", ...configuredColumns] : configuredColumns;
+  const widths = {select: 2.25, task: 18, type: 6, status: 5.75, priority: 5.5, period: 7.5, effort: 3.5, relations: 5.5, assignee: 7, accountable: 7, start: 6.25, due: 6.25, remaining: 5, progress: 5, category: 7, version: 7, project: 9};
+  const widthFor = (column) => widths[column] ?? 8;
+  nativeTable.style.minWidth = `${columns.reduce((sum, column) => sum + widthFor(column), 0)}rem`;
+  nativeTable.prepend(el("colgroup", {}, columns.map((column) => {
+    const col = el("col", {"data-column": column});
+    if (column !== "task") col.style.width = `${widthFor(column)}rem`;
+    return col;
+  })));
+  nativeTable.querySelectorAll("tr").forEach((row) => {
+    [...row.children].forEach((cell, index) => cell.setAttribute("data-column", columns[index]));
+  });
   syncSelection();
   return table;
 }
@@ -4242,6 +4274,7 @@ export function planningWorkbenchView(items = [], client, {onSaved, summary, sav
           ? el("section", {class: "bulk-work-list"}, [
               bulkEditor.node,
               workItemTable(viewItems, {
+                projectId: selectedProjectId,
                 selectedIds,
                 onSelectionChange: (selection) => bulkEditor.sync(selection),
                 capabilities
